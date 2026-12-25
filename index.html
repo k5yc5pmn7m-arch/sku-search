@@ -343,33 +343,62 @@ async function fetchJson(url, ver){
 }
 
 async function fetchChunk(c, ver){
-  const url = './' + c.file + '?v=' + encodeURIComponent(ver || Date.now());
-  const r = await fetchRetry(url, { cache: 'default' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  if (!MANIFEST.encrypted) return r.json();
-  const buf = new Uint8Array(await r.arrayBuffer());
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, CRYPTO_KEY, buf.slice(12));
-  const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  return JSON.parse(text);
+  let lastErr;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const sep = attempt ? '&r=' + attempt + '_' + Date.now() : '';
+      const url = './' + c.file + '?v=' + encodeURIComponent(ver || Date.now()) + sep;
+      const r = await fetch(url, { cache: 'default' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!MANIFEST.encrypted) return r.json();
+      const buf = new Uint8Array(await r.arrayBuffer());
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, CRYPTO_KEY, buf.slice(12));
+      const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      return JSON.parse(text);
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 5) await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
 }
 
 async function loadDirChunks(){
   INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = true; updateCount();
   const chunks = MANIFEST.chunks || [];
   const ver = MANIFEST.builtAt || 'v';
-  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 10 : 4;
+  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 6 : 4;
+  const failed = [];
+  const addItems = (items) => items.forEach(a => {
+    const it = { name: a[0], path: a[1], site: a[2], modifiedAt: a[3], type: a[4] ? 'file' : 'dir' };
+    (it.type === 'file' ? INDEX.files : INDEX.dirs).push(it);
+  });
   for (let i = 0; i < chunks.length; i += batchSize) {
     const batch = chunks.slice(i, i + batchSize);
-    const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
-    res.forEach(items => items.forEach(a => {
-      const it = { name: a[0], path: a[1], site: a[2], modifiedAt: a[3], type: a[4] ? 'file' : 'dir' };
-      (it.type === 'file' ? INDEX.files : INDEX.dirs).push(it);
-    }));
+    const res = await Promise.allSettled(batch.map(c => fetchChunk(c, ver)));
+    res.forEach((r, idx) => {
+      if (r.status === 'fulfilled') addItems(r.value);
+      else failed.push(batch[idx]);
+    });
     updateCount();
     if (el.q.value.trim()) doSearch();
   }
+  // 对失败分片再补拉一轮，尽量不让个别网络抖动导致整页失败
+  for (let i = 0; i < failed.length; i++) {
+    try {
+      const items = await fetchChunk(failed[i], ver);
+      addItems(items);
+      updateCount();
+      if (el.q.value.trim()) doSearch();
+    } catch (e) {}
+  }
   INDEX_LOADING = false;
   updateCount();
+  if (failed.length) {
+    const loaded = INDEX.dirs.length + INDEX.files.length;
+    if (loaded < INDEX_TOTAL * 0.8) throw new Error('有 ' + failed.length + ' 个分片下载失败');
+    el.meta.textContent = '索引已加载 ' + loaded + ' / ' + INDEX_TOTAL + ' 条，有 ' + failed.length + ' 个分片未下载成功；网络不稳定时可刷新页面重试。';
+  }
 }
 
 async function loadIndex(){
@@ -410,7 +439,7 @@ async function loadIndex(){
 function failLoad(e){
   INDEX_LOADING = false;
   el.count.textContent = '⚠️ 索引加载失败';
-  el.meta.textContent = '请确认已通过服务地址打开本页（不能直接双击 html 文件）。错误：' + e.message;
+  el.meta.textContent = '索引没有完整加载：' + (e && e.message ? e.message : e) + '。请检查网络后刷新页面重试。';
 }
 
 // ---------------- 关键词搜索 ----------------
@@ -543,7 +572,7 @@ async function ensureImageIndex(){
   el.imgStat.textContent = '正在加载图片索引 0 / ' + total + ' ...';
   const chunks = im.chunks, ver = im.builtAt || 'v';
   const list = [];
-  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 10 : 4;
+  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 6 : 4;
   for (let i = 0; i < chunks.length; i += batchSize) {
     const batch = chunks.slice(i, i + batchSize);
     const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
