@@ -288,7 +288,7 @@ async function unlock(){
       raw = await tryUnwrap(entry, pw);
     }
     await importContentKey(raw);
-    await loadDirChunks();
+    loadDirChunks().catch(failLoad);
     saveFail({ n: 0, until: 0 });
     if (el.lockRemember.checked) saveRemember(name, raw); else clearRemember();
     el.lockPw.value = '';
@@ -357,8 +357,9 @@ async function loadDirChunks(){
   INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = true; updateCount();
   const chunks = MANIFEST.chunks || [];
   const ver = MANIFEST.builtAt || 'v';
-  for (let i = 0; i < chunks.length; i += 4) {
-    const batch = chunks.slice(i, i + 4);
+  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 10 : 4;
+  for (let i = 0; i < chunks.length; i += batchSize) {
+    const batch = chunks.slice(i, i + batchSize);
     const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
     res.forEach(items => items.forEach(a => {
       const it = { name: a[0], path: a[1], site: a[2], modifiedAt: a[3], type: a[4] ? 'file' : 'dir' };
@@ -384,7 +385,7 @@ async function loadIndex(){
       if (saved) {
         try {
           await importContentKey(b64ToBytes(saved.k));
-          await loadDirChunks();
+          loadDirChunks().catch(failLoad);
           el.lockUser.value = saved.n || '';
           document.body.classList.remove('locked');
           document.body.classList.add('authed');
@@ -542,8 +543,9 @@ async function ensureImageIndex(){
   el.imgStat.textContent = '正在加载图片索引 0 / ' + total + ' ...';
   const chunks = im.chunks, ver = im.builtAt || 'v';
   const list = [];
-  for (let i = 0; i < chunks.length; i += 4) {
-    const batch = chunks.slice(i, i + 4);
+  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 10 : 4;
+  for (let i = 0; i < chunks.length; i += batchSize) {
+    const batch = chunks.slice(i, i + batchSize);
     const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
     res.forEach(arr => arr.forEach(a => list.push({ name: a[0], path: a[1], site: a[2], modifiedAt: a[3], ph: a[4], dh: a[5], rgb: a[6] })));
     el.imgStat.textContent = '正在加载图片索引 ' + list.length + ' / ' + total + ' ...';
