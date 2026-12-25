@@ -349,7 +349,10 @@ async function fetchJson(url, ver){
   return r.json();
 }
 
-async function fetchChunk(c, ver){
+let DIR_LOAD_DEADLINE = 0;
+async function fetchChunk(c, ver, maxAttempts){
+  if (!maxAttempts) maxAttempts = 2;
+  if (DIR_LOAD_DEADLINE && Date.now() > DIR_LOAD_DEADLINE) throw new Error('索引加载超时');
   const baseUrl = './' + c.file + '?v=' + encodeURIComponent(ver || Date.now());
   const cacheName = 'sku-chunks-' + (MANIFEST.builtAt || 'v');
   let cached = null;
@@ -360,14 +363,19 @@ async function fetchChunk(c, ver){
     }
   } catch (e) {}
   let lastErr;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (DIR_LOAD_DEADLINE && Date.now() > DIR_LOAD_DEADLINE) { lastErr = new Error('索引加载超时'); break; }
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 9000) : null;
     try {
       let r;
       if (attempt === 0 && cached) {
         r = cached;
       } else {
         const sep = attempt ? '&r=' + attempt + '_' + Date.now() : '';
-        r = await fetch(baseUrl + sep, { cache: 'default' });
+        const opts = { cache: 'default' };
+        if (ctrl) opts.signal = ctrl.signal;
+        r = await fetch(baseUrl + sep, opts);
         if (!r.ok) throw new Error('HTTP ' + r.status);
         try {
           if (typeof caches !== 'undefined') {
@@ -383,8 +391,10 @@ async function fetchChunk(c, ver){
       return JSON.parse(text);
     } catch (e) {
       lastErr = e;
-      if (cached && attempt === 0) { cached = null; continue; }
-      if (attempt < 3) await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+      if (cached && attempt === 0) { cached = null; if (timer) clearTimeout(timer); continue; }
+      if (attempt < maxAttempts - 1) await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   throw lastErr;
@@ -394,43 +404,51 @@ async function loadDirChunks(){
   INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = true; updateCount();
   const chunks = MANIFEST.chunks || [];
   const ver = MANIFEST.builtAt || 'v';
+  DIR_LOAD_DEADLINE = Date.now() + 75000;
   try {
     if (typeof caches !== 'undefined') {
       const cur = 'sku-chunks-' + ver;
       caches.keys().then(ks => { ks.forEach(k => { if (k.indexOf('sku-chunks-') === 0 && k !== cur) caches.delete(k); }); }).catch(() => {});
     }
   } catch (e) {}
-  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 6 : 4;
+  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 5 : 4;
   const failed = [];
+  let done = 0;
+  const setProgress = () => {
+    if (document.body.classList.contains('locked')) el.lockBtn.textContent = '登录中（加载索引 ' + done + '/' + chunks.length + '）…';
+  };
   const addItems = (items) => items.forEach(a => {
     const it = { name: a[0], path: a[1], site: a[2], modifiedAt: a[3], type: a[4] ? 'file' : 'dir' };
     (it.type === 'file' ? INDEX.files : INDEX.dirs).push(it);
   });
+  setProgress();
   for (let i = 0; i < chunks.length; i += batchSize) {
     const batch = chunks.slice(i, i + batchSize);
-    const res = await Promise.allSettled(batch.map(c => fetchChunk(c, ver)));
+    const res = await Promise.allSettled(batch.map(c => fetchChunk(c, ver, 2)));
     res.forEach((r, idx) => {
-      if (r.status === 'fulfilled') addItems(r.value);
+      if (r.status === 'fulfilled') { addItems(r.value); done++; }
       else failed.push(batch[idx]);
     });
-    updateCount();
+    updateCount(); setProgress();
     if (el.q.value.trim()) doSearch();
   }
   // 对失败分片再补拉一轮，尽量不让个别网络抖动导致整页失败
   for (let i = 0; i < failed.length; i++) {
     try {
-      const items = await fetchChunk(failed[i], ver);
-      addItems(items);
-      updateCount();
+      const items = await fetchChunk(failed[i], ver, 2);
+      addItems(items); done++;
+      updateCount(); setProgress();
       if (el.q.value.trim()) doSearch();
     } catch (e) {}
   }
   INDEX_LOADING = false;
+  DIR_LOAD_DEADLINE = 0;
   updateCount();
   if (failed.length) {
     const loaded = INDEX.dirs.length + INDEX.files.length;
-    if (loaded < INDEX_TOTAL * 0.8) throw new Error('有 ' + failed.length + ' 个分片下载失败');
-    el.meta.textContent = '索引已加载 ' + loaded + ' / ' + INDEX_TOTAL + ' 条，有 ' + failed.length + ' 个分片未下载成功；网络不稳定时可刷新页面重试。';
+    const missing = Math.max(1, chunks.length - done);
+    if (loaded < INDEX_TOTAL * 0.8) throw new Error('有 ' + missing + ' 个分片下载失败');
+    el.meta.textContent = '索引已加载 ' + loaded + ' / ' + INDEX_TOTAL + ' 条，有 ' + missing + ' 个分片未下载成功；网络不稳定时可刷新页面重试。';
   }
 }
 
@@ -462,6 +480,7 @@ async function loadIndex(){
             CRYPTO_KEY = null; CRYPTO_RAW = null;
             INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = false; updateCount();
             el.lockUser.value = saved.n || '';
+            el.lockBtn.textContent = '登录';
             el.lockErr.textContent = '索引加载失败，请检查网络后重试';
           }
         }
