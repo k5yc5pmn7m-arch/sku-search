@@ -276,7 +276,7 @@ async function unlock(){
   if (!name || !pw) { el.lockErr.textContent = '请输入账户和密码'; return; }
   const isAdmin = name === '管理员' || name.toLowerCase() === 'admin';
   if (!isAdmin && !/^\d{6}$/.test(pw)) { el.lockErr.textContent = '密码应为 6 位工号'; return; }
-  el.lockErr.textContent = ''; el.lockBtn.disabled = true; el.lockBtn.textContent = '登录中…';
+  el.lockErr.textContent = ''; el.lockBtn.disabled = true; el.lockBtn.textContent = '登录中（加载索引）…';
   try {
     let raw = null;
     if (isAdmin) {
@@ -288,7 +288,14 @@ async function unlock(){
       raw = await tryUnwrap(entry, pw);
     }
     await importContentKey(raw);
-    loadDirChunks().catch(failLoad);
+    try {
+      await loadDirChunks();
+    } catch (loadErr) {
+      CRYPTO_KEY = null; CRYPTO_RAW = null;
+      INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = false; updateCount();
+      el.lockErr.textContent = '索引加载失败，请检查网络后重试';
+      return;
+    }
     saveFail({ n: 0, until: 0 });
     if (el.lockRemember.checked) saveRemember(name, raw); else clearRemember();
     el.lockPw.value = '';
@@ -440,15 +447,23 @@ async function loadIndex(){
       if (saved) {
         try {
           await importContentKey(b64ToBytes(saved.k));
-          loadDirChunks().catch(failLoad);
-          el.lockUser.value = saved.n || '';
-          document.body.classList.remove('locked');
-          document.body.classList.add('authed');
-          el.q.focus();
-          return;
         } catch (e) {
           clearRemember(); CRYPTO_KEY = null; CRYPTO_RAW = null;
-          INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = false; updateCount();
+        }
+        if (CRYPTO_KEY) {
+          try {
+            await loadDirChunks();
+            el.lockUser.value = saved.n || '';
+            document.body.classList.remove('locked');
+            document.body.classList.add('authed');
+            el.q.focus();
+            return;
+          } catch (e) {
+            CRYPTO_KEY = null; CRYPTO_RAW = null;
+            INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = false; updateCount();
+            el.lockUser.value = saved.n || '';
+            el.lockErr.textContent = '索引加载失败，请检查网络后重试';
+          }
         }
       }
       if (lockRemain() > 0) startLockTimer();
