@@ -621,7 +621,7 @@ function getImageManifest(){
 }
 async function ensureImageIndex(){
   if (IMG.loaded) return true;
-  if (IMG.loading) return false;
+  if (IMG.loading) throw new Error('IMG_INDEX_LOAD');
   let im = getImageManifest();
   if (!MANIFEST.encrypted) {
     try { im = await fetchJson('./image-manifest.json', 'img'); } catch (e) { im = null; }
@@ -632,15 +632,37 @@ async function ensureImageIndex(){
   el.imgStat.textContent = '正在加载图片索引 0 / ' + total + ' ...';
   const chunks = im.chunks, ver = im.builtAt || 'v';
   const list = [];
-  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 6 : 4;
-  for (let i = 0; i < chunks.length; i += batchSize) {
-    const batch = chunks.slice(i, i + batchSize);
-    const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
-    res.forEach(arr => arr.forEach(a => list.push({ name: a[0], path: a[1], site: a[2], modifiedAt: a[3], ph: a[4], dh: a[5], rgb: a[6] })));
-    el.imgStat.textContent = '正在加载图片索引 ' + list.length + ' / ' + total + ' ...';
+  const batchSize = (location.protocol === 'https:' && chunks.length > 8) ? 5 : 4;
+  const failed = [];
+  let done = 0;
+  DIR_LOAD_DEADLINE = Date.now() + 180000;
+  try {
+    for (let i = 0; i < chunks.length; i += batchSize) {
+      const batch = chunks.slice(i, i + batchSize);
+      const res = await Promise.allSettled(batch.map(c => fetchChunk(c, ver, 2)));
+      res.forEach((r, idx) => {
+        if (r.status === 'fulfilled') {
+          done++;
+          r.value.forEach(a => list.push({ name: a[0], path: a[1], site: a[2], modifiedAt: a[3], ph: a[4], dh: a[5], rgb: a[6] }));
+        } else failed.push(batch[idx]);
+      });
+      el.imgStat.textContent = '正在加载图片索引 ' + list.length + ' / ' + total + '（' + done + '/' + chunks.length + ' 片）...';
+    }
+    for (let i = 0; i < failed.length; i++) {
+      try {
+        const arr = await fetchChunk(failed[i], ver, 2);
+        done++;
+        arr.forEach(a => list.push({ name: a[0], path: a[1], site: a[2], modifiedAt: a[3], ph: a[4], dh: a[5], rgb: a[6] }));
+      } catch (e) {}
+    }
+    if (done < chunks.length * 0.8) throw new Error('IMG_INDEX_LOAD');
+    IMG.list = list;
+    IMG.loaded = true;
+    return true;
+  } finally {
+    IMG.loading = false;
+    DIR_LOAD_DEADLINE = 0;
   }
-  IMG.list = list; IMG.loaded = true; IMG.loading = false;
-  return true;
 }
 
 function fileToImage(file){
@@ -682,10 +704,17 @@ async function startImageSearch(file){
   el.meta.textContent = '';
   el.results.innerHTML = '';
   try {
-    const img = await fileToImage(file);
-    const feat = computeFeatures(img);
-    IMG.query = feat;
-    el.imgStat.textContent = '正在匹配共享盘图片…';
+    try {
+      const img = await fileToImage(file);
+      const feat = computeFeatures(img);
+      IMG.query = feat;
+    } catch (e) {
+      el.imgStat.textContent = '图片读取失败';
+      el.meta.textContent = '无法读取这张图片，请换一张 JPG / PNG / WebP 图片再试。';
+      console.error(e);
+      return;
+    }
+    el.imgStat.textContent = '正在加载并匹配共享盘图片…';
     await ensureImageIndex();
     renderImageResults();
   } catch (e) {
@@ -693,8 +722,8 @@ async function startImageSearch(file){
       el.imgStat.textContent = '尚未生成图片索引，请联系管理员运行 scan_images.py';
       el.meta.textContent = '图片索引尚未生成：请管理员在能访问共享盘的电脑上运行 python scan_images.py，再运行 node tools/build_locked.mjs 重新打包。';
     } else {
-      el.imgStat.textContent = '图片读取失败';
-      el.meta.textContent = '无法读取这张图片，请换一张 JPG / PNG / WebP 图片再试。';
+      el.imgStat.textContent = '图片索引加载失败，请检查网络后重试';
+      el.meta.textContent = '图片索引没有加载完整（分片下载超时或失败），请刷新页面、切换网络后再点一次「🖼️ 搜图」。';
     }
     console.error(e);
   }
