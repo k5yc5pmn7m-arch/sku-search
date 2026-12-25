@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>共享盘定位</title>
+<style>
+:root{--bg:#f2f6f3;--text:#14231f;--sub:#5c6f69;--faint:#93a29d;--glass:rgba(255,255,255,.72);--line:rgba(30,90,75,.14);--accent:#0f7a64;--accent-soft:rgba(15,122,100,.12);--accent-text:#fff;--focus:rgba(16,140,113,.55);--focus-glow:rgba(16,140,113,.18)}
+html[data-theme="dark"]{--bg:#0a1311;--text:#eef6f3;--sub:#9bb0a9;--faint:#687c76;--glass:rgba(18,32,28,.72);--line:rgba(255,255,255,.11);--accent:#39d2a8;--accent-soft:rgba(57,210,168,.16);--accent-text:#04211a;--focus:rgba(57,210,168,.6);--focus-glow:rgba(57,210,168,.22)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:var(--text);background:var(--bg);padding:0 0 60px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:
+ radial-gradient(680px 460px at 6% 0%,rgba(150,225,200,.42),transparent 62%),
+ radial-gradient(560px 420px at 96% 8%,rgba(250,228,170,.38),transparent 60%),
+ radial-gradient(720px 520px at 60% 104%,rgba(150,210,235,.36),transparent 62%);}
+html[data-theme="dark"] body::before{opacity:.45;background:
+ radial-gradient(680px 460px at 6% 0%,rgba(20,90,75,.55),transparent 62%),
+ radial-gradient(560px 420px at 96% 8%,rgba(90,75,20,.32),transparent 60%),
+ radial-gradient(720px 520px at 60% 104%,rgba(20,60,85,.5),transparent 62%);}
+.topbar{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:14px 28px;background:var(--glass);backdrop-filter:blur(20px);border-bottom:1px solid var(--line)}
+.topbar .title{font-weight:700;font-size:16px;letter-spacing:.01em;color:var(--accent)}
+.topbar-r{display:flex;align-items:center;gap:8px}
+.ctl{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:var(--text);font-size:13px;cursor:pointer}
+.ctl.logout{display:none;color:var(--sub)}
+body.authed .ctl.logout{display:inline-flex;align-items:center}
+.main{max-width:1280px;margin:0 auto;padding:96px 24px 40px}
+.hero{text-align:left;margin-bottom:22px}
+.hero h1{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.hero h1::after{content:"";display:block;width:44px;height:4px;border-radius:4px;background:var(--accent);margin-top:10px}
+.hero p{margin-top:10px;color:var(--sub);font-size:14px}
+.searchbox{display:flex;align-items:center;gap:6px;max-width:760px;margin:0;padding:7px 7px 7px 20px;border-radius:999px;background:var(--glass);border:1.5px solid var(--line);backdrop-filter:blur(24px) saturate(160%);box-shadow:0 12px 34px rgba(15,80,65,.10),inset 0 1px 0 rgba(255,255,255,.55);transition:box-shadow .25s ease,border-color .25s ease,transform .25s ease}
+.searchbox:focus-within{border-color:var(--focus);box-shadow:0 16px 42px var(--focus-glow),0 0 0 4px var(--focus-glow),inset 0 1px 0 rgba(255,255,255,.55);transform:translateY(-1px)}
+.s-icon{flex-shrink:0;display:flex;align-items:center;color:var(--sub);pointer-events:none;transition:color .2s}
+.searchbox:focus-within .s-icon{color:var(--accent)}
+#q{flex:1;min-width:0;border:none;outline:none;background:transparent;padding:12px 6px;font-size:17px;color:var(--text);font-family:inherit;letter-spacing:.01em}
+#q::placeholder{color:var(--faint)}
+.s-clear{flex-shrink:0;width:30px;height:30px;border:none;border-radius:50%;background:rgba(128,128,150,.15);color:var(--sub);font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;transition:background .18s,color .18s}
+.s-clear:hover{background:rgba(128,128,150,.28);color:var(--text)}
+.s-clear[hidden]{display:none}
+.s-img{flex-shrink:0;display:flex;align-items:center;gap:6px;padding:10px 15px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.45);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;transition:background .18s,border-color .18s}
+html[data-theme="dark"] .s-img{background:rgba(255,255,255,.06)}
+.s-img:hover{border-color:var(--accent);color:var(--accent)}
+.s-btn{flex-shrink:0;display:flex;align-items:center;gap:8px;padding:12px 22px;border:none;border-radius:999px;background:var(--accent);color:var(--accent-text);font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;box-shadow:0 6px 16px rgba(0,0,0,.18);transition:opacity .18s,transform .12s}
+.s-btn:hover{opacity:.9}
+.s-btn:active{transform:scale(.97)}
+.s-btn kbd{font:inherit;font-size:11px;opacity:.5;border:1px solid currentColor;border-radius:6px;padding:0 6px;line-height:1.55}
+.img-panel{display:flex;align-items:center;gap:14px;max-width:760px;margin:12px 0 0;padding:10px 14px;border-radius:16px;background:var(--glass);border:1px solid var(--line);box-shadow:0 6px 18px rgba(15,80,65,.06)}
+.img-panel[hidden]{display:none}
+#imgPreview{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:rgba(128,128,150,.12);flex-shrink:0}
+.img-info{flex:1;min-width:0}
+#imgName{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#imgStat{font-size:12.5px;color:var(--sub);margin-top:4px}
+.img-clear{flex-shrink:0;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--sub);font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
+.img-clear:hover{border-color:var(--accent);color:var(--accent)}
+.drop-mask{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:rgba(15,122,100,.16);backdrop-filter:blur(4px);font-size:20px;font-weight:700;color:var(--accent)}
+body.dragging .drop-mask{display:flex}
+.site-filter{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin:18px 0 10px}
+.site-btn{padding:7px 16px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:var(--sub);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.site-btn.active{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.sort-row{display:flex;gap:8px;justify-content:flex-start;margin:10px 0 4px;font-size:13px;color:var(--sub);align-items:center}
+.sort-btn{padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--sub);font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
+.sort-btn.active{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.stats{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;margin:14px 0 10px}
+.meta{color:var(--sub);font-size:13px;margin-bottom:12px;min-height:18px}
+.results{display:flex;flex-direction:column;gap:8px}
+.item{background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:11px 14px;backdrop-filter:blur(20px);box-shadow:0 4px 14px rgba(15,80,65,.06)}
+.item .row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.item .nm{font-weight:600;font-size:14px;word-break:break-all}
+.tag{font-size:10.5px;padding:2px 9px;border-radius:999px;font-weight:700;flex-shrink:0;border:1px solid var(--line);color:var(--sub)}
+.tag.dir{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.tag.img{background:rgba(15,122,100,.18);color:var(--accent);border-color:transparent}
+.sim{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--accent);color:var(--accent-text);flex-shrink:0}
+.sim.low{background:transparent;color:var(--sub);border:1px solid var(--line)}
+.item .time{margin-left:auto;font-size:11.5px;color:var(--faint);white-space:nowrap}
+.pathrow{display:flex;align-items:center;gap:8px;margin-top:6px}
+.pathrow .path{flex:1;min-width:0;font-size:12px;color:var(--sub);font-family:Consolas,Menlo,monospace;word-break:break-all;line-height:1.5;border-left:2px solid var(--line);padding-left:10px}
+.copybtn{flex-shrink:0;padding:6px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-text);font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
+.copybtn.done{background:#34c759;border-color:#34c759;color:#fff}
+.empty{text-align:center;padding:46px 20px;color:var(--faint);font-size:14px;border:1px dashed var(--line);border-radius:18px;background:var(--glass)}
+.tip{margin-top:26px;padding:16px 20px;border-radius:16px;background:var(--glass);border:1px solid var(--line);font-size:12.5px;color:var(--sub);line-height:1.9}
+.tip b{color:var(--text)}
+.toast{position:fixed;left:50%;top:48%;transform:translate(-50%,-50%) translateY(10px);z-index:99;padding:10px 20px;border-radius:12px;background:var(--accent);color:var(--accent-text);font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s}
+.toast.show{opacity:1;transform:translate(-50%,-50%)}
+.lock{display:none;max-width:480px}
+body.locked .lock{display:block}
+body.locked .searchbox,body.locked .img-panel,body.locked .site-filter,body.locked .sort-row,body.locked .stats,body.locked .meta,body.locked .results,body.locked .tip{display:none}
+.lock-card{padding:26px 26px 22px;border-radius:22px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(24px);box-shadow:0 12px 34px rgba(15,80,65,.10)}
+.lock-ico{font-size:24px;line-height:1}
+.lock-t{font-size:19px;font-weight:700;margin-top:8px}
+.lock-s{color:var(--sub);font-size:13px;margin-top:6px;line-height:1.7}
+.lock-field{margin-top:14px}
+.lock-field label{display:block;font-size:12.5px;color:var(--sub);font-weight:600;margin:0 0 6px 4px}
+.lock-field input{width:100%;padding:12px 18px;border-radius:14px;border:1.5px solid var(--line);background:var(--glass);color:var(--text);font-size:15px;outline:none;font-family:inherit;transition:border-color .18s,box-shadow .18s}
+.lock-field input:focus{border-color:var(--focus);box-shadow:0 0 0 4px var(--focus-glow)}
+.lock-remember{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:13px;color:var(--sub);cursor:pointer;user-select:none;margin-left:4px}
+.lock-remember input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+.lock-row{display:flex;gap:8px;margin-top:16px}
+#lockBtn{flex:1;padding:12px 24px;border:none;border-radius:999px;background:var(--accent);color:var(--accent-text);font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
+#lockBtn:disabled{opacity:.55;cursor:default}
+.lock-err{margin-top:10px;color:#d9483b;font-size:13px;min-height:18px}
+@media(max-width:600px){.main{padding:84px 14px 30px}.hero h1{font-size:26px}.topbar{padding:12px 14px}.item .time{margin-left:0}.searchbox{padding:5px 5px 5px 15px}.s-btn{padding:11px 14px}.s-btn kbd{display:none}.s-img{padding:9px 11px;font-size:13px}#q{font-size:15.5px;padding:11px 4px}}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="title">共享盘定位</div>
+  <div class="topbar-r">
+    <button class="ctl logout" id="logoutBtn">退出登录</button>
+    <button class="ctl" id="themeBtn">🌙 深色</button>
+  </div>
+</div>
+<div class="main">
+  <div class="hero">
+    <h1>共享盘定位</h1>
+    <p>输入 SKU / 编号 / 关键词，或上传图片找同款，定位到共享盘里的文件夹</p>
+  </div>
+  <div class="lock" id="lockPanel">
+    <div class="lock-card">
+      <div class="lock-ico">🔒</div>
+      <div class="lock-t">登录共享盘定位</div>
+      <div class="lock-s">账户填姓名，密码填工号；本机勾选「记住我」后 30 天内免登录。管理员请联系负责人。</div>
+      <div class="lock-field"><label for="lockUser">账户（姓名）</label><input id="lockUser" type="text" placeholder="请输入姓名" autocomplete="username" spellcheck="false"></div>
+      <div class="lock-field"><label for="lockPw">密码（工号）</label><input id="lockPw" type="password" inputmode="numeric" placeholder="请输入 6 位工号" autocomplete="current-password"></div>
+      <label class="lock-remember"><input type="checkbox" id="lockRemember"> 记住我（30 天内自动登录）</label>
+      <div class="lock-row"><button id="lockBtn">登录</button></div>
+      <div class="lock-err" id="lockErr"></div>
+    </div>
+  </div>
+  <div class="searchbox">
+    <span class="s-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4.2-4.2"></path></svg></span>
+    <input id="q" placeholder="输入 SKU / 编号 / 关键词，如 3012 或 ROCKBROS" autofocus autocomplete="off" spellcheck="false">
+    <button class="s-clear" id="clearBtn" title="清空 (Esc)" hidden>✕</button>
+    <button class="s-img" id="imgBtn" title="以图搜图：上传、拖拽图片到页面，或 Ctrl+V 粘贴截图">🖼️ 搜图</button>
+    <input type="file" id="imgFile" accept="image/*" hidden>
+    <button class="s-btn" id="searchBtn"><span>搜索</span><kbd>↵</kbd></button>
+  </div>
+  <div class="img-panel" id="imgPanel" hidden>
+    <img id="imgPreview" alt="待搜索图片">
+    <div class="img-info"><div id="imgName"></div><div id="imgStat"></div></div>
+    <button class="img-clear" id="imgClear">✕ 清除图片</button>
+  </div>
+  <div class="site-filter" id="siteFilter"></div>
+  <div class="sort-row">
+    <span>排序</span>
+    <button class="sort-btn active" data-sort="relevance">相关度</button>
+    <button class="sort-btn" data-sort="newest">最新修改</button>
+    <button class="sort-btn" data-sort="oldest">最早修改</button>
+  </div>
+  <div class="stats"><span id="count">正在加载索引...</span><span id="built"></span></div>
+  <div class="meta" id="meta"></div>
+  <div class="results" id="results"></div>
+  <div class="tip">
+    <b>使用说明：</b>支持前缀匹配（搜 3012 会列出 30120141、30120128 等关联文件夹）。点击路径右侧的「复制」得到 <code>\\Rbhz\...</code> 的完整路径，粘贴到资源管理器地址栏按回车即可打开。<br>
+    <b>搜图：</b>点「🖼️ 搜图」上传、把图片直接拖进页面，或截图后按 Ctrl+V 粘贴；系统按画面相似度返回共享盘里的相似图片，同样可一键复制路径。
+  </div>
+</div>
+<div class="drop-mask" id="dropMask">松开鼠标，开始以图搜图</div>
+<div class="toast" id="toast"></div>
+<script>
+const INDEX = { dirs: [], files: [], builtAt: null };
+let INDEX_TOTAL = 0, INDEX_LOADING = true;
+let siteFilter = 'all', sortMode = localStorage.getItem('sku_sort_mode') || 'relevance';
+const el = {
+  q: document.getElementById('q'), count: document.getElementById('count'), built: document.getElementById('built'),
+  meta: document.getElementById('meta'), results: document.getElementById('results'), sites: document.getElementById('siteFilter'),
+  toast: document.getElementById('toast'), clearBtn: document.getElementById('clearBtn'),
+  lockPw: document.getElementById('lockPw'), lockUser: document.getElementById('lockUser'), lockRemember: document.getElementById('lockRemember'),
+  lockBtn: document.getElementById('lockBtn'), lockErr: document.getElementById('lockErr'), logoutBtn: document.getElementById('logoutBtn'),
+  imgBtn: document.getElementById('imgBtn'), imgFile: document.getElementById('imgFile'), imgPanel: document.getElementById('imgPanel'),
+  imgPreview: document.getElementById('imgPreview'), imgName: document.getElementById('imgName'), imgStat: document.getElementById('imgStat'),
+  imgClear: document.getElementById('imgClear'), dropMask: document.getElementById('dropMask'),
+};
+const SITE_ICON = { AMZ: '📦', DE: '🇩🇪', IDP: '🛒', CP: '📚', SX: '🎬', MG: '🎨', DS: '✏️' };
+const AUTH_STORE = 'sku_auth_v2', FAIL_STORE = 'sku_fail_v2', REMEMBER_DAYS = 30, MAX_FAILS = 5, LOCK_MS = 60000;
+
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function toast(msg){ el.toast.textContent = msg; el.toast.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(()=>el.toast.classList.remove('show'), 1800); }
+
+function applySort(){
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.toggle('active', b.dataset.sort === sortMode));
+}
+function setSort(m){
+  sortMode = ['newest','oldest'].includes(m) ? m : 'relevance';
+  localStorage.setItem('sku_sort_mode', sortMode);
+  applySort();
+  if (IMG.query) renderImageResults();
+  else if (el.q.value.trim()) doSearch();
+}
+document.querySelectorAll('.sort-btn').forEach(b => b.onclick = () => setSort(b.dataset.sort));
+document.getElementById('themeBtn').onclick = () => {
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+  localStorage.setItem('sku_theme', dark ? 'light' : 'dark');
+  document.getElementById('themeBtn').textContent = dark ? '🌙 深色' : '☀️ 浅色';
+};
+if (localStorage.getItem('sku_theme')) document.documentElement.setAttribute('data-theme', localStorage.getItem('sku_theme'));
+if (document.documentElement.getAttribute('data-theme') === 'dark') document.getElementById('themeBtn').textContent = '☀️ 浅色';
+
+el.q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) doSearch(); });
+el.q.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing) clearSearch(); });
+el.q.addEventListener('input', () => { el.clearBtn.hidden = !el.q.value; });
+el.clearBtn.onclick = clearSearch;
+function clearSearch(){ el.q.value = ''; el.clearBtn.hidden = true; if (IMG.query) exitImageMode(); doSearch(); el.q.focus(); }
+document.getElementById('searchBtn').onclick = () => doSearch();
+el.lockBtn.onclick = unlock;
+el.lockPw.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) unlock(); });
+el.lockUser.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) el.lockPw.focus(); });
+el.logoutBtn.onclick = () => { clearRemember(); location.reload(); };
+
+// ---------------- 登录与加密 ----------------
+let MANIFEST = null, CRYPTO_KEY = null, CRYPTO_RAW = null, LOCK_TIMER = null;
+const enc = new TextEncoder();
+const b64ToBytes = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const bytesToB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+function normName(s){ return String(s || '').normalize('NFKC').trim(); }
+async function sha256hex(s){
+  const d = await crypto.subtle.digest('SHA-256', enc.encode(s));
+  return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const uidOf = (name) => sha256hex('rbhz:' + normName(name));
+
+async function deriveKEK(pw, saltB64, iterations){
+  const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64ToBytes(saltB64), iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+}
+async function tryUnwrap(entry, pw){
+  const kek = await deriveKEK(pw, entry.salt, MANIFEST.kdf.iterations);
+  const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(entry.iv) }, kek, b64ToBytes(entry.data));
+  return new Uint8Array(raw);
+}
+async function importContentKey(raw){
+  CRYPTO_RAW = raw;
+  CRYPTO_KEY = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+}
+function readRemember(){
+  try {
+    const o = JSON.parse(localStorage.getItem(AUTH_STORE) || 'null');
+    if (!o || !o.k || !o.exp || o.exp < Date.now()) return null;
+    return o;
+  } catch (e) { return null; }
+}
+function saveRemember(name, raw){
+  try { localStorage.setItem(AUTH_STORE, JSON.stringify({ n: name, k: bytesToB64(raw), exp: Date.now() + REMEMBER_DAYS * 86400000 })); } catch (e) {}
+}
+function clearRemember(){ try { localStorage.removeItem(AUTH_STORE); } catch (e) {} }
+
+function getFail(){ try { const o = JSON.parse(localStorage.getItem(FAIL_STORE) || 'null'); return o && typeof o === 'object' ? o : { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } }
+function saveFail(o){ try { localStorage.setItem(FAIL_STORE, JSON.stringify(o)); } catch (e) {} }
+function lockRemain(){ const f = getFail(); return Math.max(0, (f.until || 0) - Date.now()); }
+function registerFail(){
+  const f = getFail();
+  f.n = (f.n || 0) + 1;
+  if (f.n >= MAX_FAILS) { f.until = Date.now() + LOCK_MS; f.n = 0; }
+  saveFail(f);
+}
+function startLockTimer(){
+  if (LOCK_TIMER) return;
+  LOCK_TIMER = setInterval(() => {
+    const remain = lockRemain();
+    if (remain > 0) {
+      el.lockBtn.disabled = true;
+      el.lockErr.textContent = '尝试次数过多，请 ' + Math.ceil(remain / 1000) + ' 秒后再试';
+    } else {
+      clearInterval(LOCK_TIMER); LOCK_TIMER = null;
+      el.lockBtn.disabled = false;
+      if (/尝试次数过多/.test(el.lockErr.textContent)) el.lockErr.textContent = '';
+    }
+  }, 400);
+}
+
+async function unlock(){
+  if (!MANIFEST || !MANIFEST.encrypted) return;
+  if (lockRemain() > 0) { startLockTimer(); return; }
+  const name = normName(el.lockUser.value);
+  const pw = el.lockPw.value.trim();
+  if (!name || !pw) { el.lockErr.textContent = '请输入账户和密码'; return; }
+  const isAdmin = name === '管理员' || name.toLowerCase() === 'admin';
+  if (!isAdmin && !/^\d{6}$/.test(pw)) { el.lockErr.textContent = '密码应为 6 位工号'; return; }
+  el.lockErr.textContent = ''; el.lockBtn.disabled = true; el.lockBtn.textContent = '登录中…';
+  try {
+    let raw = null;
+    if (isAdmin) {
+      raw = await tryUnwrap(MANIFEST.admin, pw);
+    } else {
+      const uid = await uidOf(name);
+      const entry = (MANIFEST.accounts || []).find(a => a.id === uid);
+      if (!entry) { await new Promise(r => setTimeout(r, 200)); throw new Error('bad'); }
+      raw = await tryUnwrap(entry, pw);
+    }
+    await importContentKey(raw);
+    await loadDirChunks();
+    saveFail({ n: 0, until: 0 });
+    if (el.lockRemember.checked) saveRemember(name, raw); else clearRemember();
+    el.lockPw.value = '';
+    document.body.classList.remove('locked');
+    document.body.classList.add('authed');
+    el.q.focus();
+  } catch (e) {
+    CRYPTO_KEY = null; CRYPTO_RAW = null;
+    INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = false; updateCount();
+    registerFail();
+    const remain = lockRemain();
+    if (remain > 0) { el.lockErr.textContent = '尝试次数过多，请 ' + Math.ceil(remain / 1000) + ' 秒后再试'; startLockTimer(); }
+    else el.lockErr.textContent = '账户或密码错误';
+  } finally {
+    el.lockBtn.textContent = '登录';
+    if (lockRemain() <= 0) el.lockBtn.disabled = false;
+  }
+}
+
+// ---------------- 站点按钮 ----------------
+function buildSiteButtons(sites){
+  const all = [{ code: 'all', label: '全部', icon: '🌐' }].concat(sites.map(s => ({ code: s.code, label: s.label, icon: SITE_ICON[s.code] || '📁' })));
+  el.sites.innerHTML = all.map(s => `<button class="site-btn${s.code === siteFilter ? ' active' : ''}" data-site="${s.code}">${s.icon} ${esc(s.label)}</button>`).join('');
+  el.sites.querySelectorAll('.site-btn').forEach(b => b.onclick = () => {
+    siteFilter = b.dataset.site;
+    el.sites.querySelectorAll('.site-btn').forEach(x => x.classList.toggle('active', x === b));
+    if (IMG.query) renderImageResults();
+    else if (el.q.value.trim()) doSearch();
+  });
+}
+
+function updateCount(){
+  const loaded = INDEX.dirs.length + INDEX.files.length;
+  el.count.textContent = (INDEX_LOADING ? '正在加载 ' : '已收录 ') + loaded + (INDEX_TOTAL ? ' / ' + INDEX_TOTAL : '') + ' 条目录/文件';
+  if (INDEX.builtAt) el.built.textContent = '索引更新于 ' + String(INDEX.builtAt).slice(0, 10);
+}
+
+async function fetchRetry(url, opts, tries){
+  tries = tries || 3;
+  let lastErr;
+  for (let k = 0; k < tries; k++) {
+    try { return await fetch(url, opts); }
+    catch (e) { lastErr = e; await new Promise(r => setTimeout(r, 250 * (k + 1))); }
+  }
+  throw lastErr;
+}
+async function fetchJson(url, ver){
+  const sep = url.includes('?') ? '&' : '?';
+  const r = await fetchRetry(url + sep + 'v=' + encodeURIComponent(ver || Date.now()), { cache: 'default' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+async function fetchChunk(c, ver){
+  const url = './' + c.file + '?v=' + encodeURIComponent(ver || Date.now());
+  const r = await fetchRetry(url, { cache: 'default' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!MANIFEST.encrypted) return r.json();
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, CRYPTO_KEY, buf.slice(12));
+  const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return JSON.parse(text);
+}
+
+async function loadDirChunks(){
+  INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = true; updateCount();
+  const chunks = MANIFEST.chunks || [];
+  const ver = MANIFEST.builtAt || 'v';
+  for (let i = 0; i < chunks.length; i += 4) {
+    const batch = chunks.slice(i, i + 4);
+    const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
+    res.forEach(items => items.forEach(a => {
+      const it = { name: a[0], path: a[1], site: a[2], modifiedAt: a[3], type: a[4] ? 'file' : 'dir' };
+      (it.type === 'file' ? INDEX.files : INDEX.dirs).push(it);
+    }));
+    updateCount();
+    if (el.q.value.trim()) doSearch();
+  }
+  INDEX_LOADING = false;
+  updateCount();
+}
+
+async function loadIndex(){
+  try {
+    MANIFEST = await fetchJson('./index-manifest.json', 'manifest');
+    INDEX_TOTAL = MANIFEST.total || 0;
+    INDEX.builtAt = MANIFEST.builtAt || null;
+    buildSiteButtons(MANIFEST.sites || []);
+    updateCount();
+    if (MANIFEST.encrypted) {
+      document.body.classList.add('locked');
+      const saved = readRemember();
+      if (saved) {
+        try {
+          await importContentKey(b64ToBytes(saved.k));
+          await loadDirChunks();
+          el.lockUser.value = saved.n || '';
+          document.body.classList.remove('locked');
+          document.body.classList.add('authed');
+          el.q.focus();
+          return;
+        } catch (e) {
+          clearRemember(); CRYPTO_KEY = null; CRYPTO_RAW = null;
+          INDEX.dirs.length = 0; INDEX.files.length = 0; INDEX_LOADING = false; updateCount();
+        }
+      }
+      if (lockRemain() > 0) startLockTimer();
+      el.lockUser.focus();
+      return;
+    }
+    await loadDirChunks();
+    el.q.focus();
+  } catch (e) {
+    failLoad(e);
+  }
+}
+
+function failLoad(e){
+  INDEX_LOADING = false;
+  el.count.textContent = '⚠️ 索引加载失败';
+  el.meta.textContent = '请确认已通过服务地址打开本页（不能直接双击 html 文件）。错误：' + e.message;
+}
+
+// ---------------- 关键词搜索 ----------------
+function doSearch(){
+  const q = el.q.value.trim().toUpperCase();
+  if (!q) { if (IMG.query) return; el.results.innerHTML = ''; el.meta.textContent = ''; return; }
+  if (IMG.query) exitImageMode(true);
+  if (!INDEX.dirs.length && !INDEX.files.length) { el.meta.textContent = INDEX_LOADING ? '索引正在加载，请稍候...' : '索引为空'; return; }
+  const all = [];
+  for (const d of INDEX.dirs) if (siteFilter === 'all' || d.site === siteFilter) all.push(d);
+  for (const f of INDEX.files) if (siteFilter === 'all' || f.site === siteFilter) all.push(f);
+  const exact = [], prefix = [], contain = [];
+  for (const e of all) {
+    const n = (e.name || '').toUpperCase();
+    if (n === q) exact.push(e);
+    else if (n.startsWith(q)) prefix.push(e);
+    else if (n.includes(q)) contain.push(e);
+  }
+  let data;
+  if (sortMode === 'relevance') {
+    data = [...exact.slice(0, 30), ...prefix.slice(0, 60), ...contain.slice(0, 60)];
+  } else {
+    const dirMul = sortMode === 'newest' ? -1 : 1;
+    data = [...exact, ...prefix, ...contain].sort((a, b) => {
+      const at = a.modifiedAt ? Date.parse(a.modifiedAt) : NaN, bt = b.modifiedAt ? Date.parse(b.modifiedAt) : NaN;
+      if (!Number.isFinite(at) && !Number.isFinite(bt)) return 0;
+      if (!Number.isFinite(at)) return 1;
+      if (!Number.isFinite(bt)) return -1;
+      return (at - bt) * dirMul;
+    }).slice(0, 150);
+  }
+  el.meta.textContent = '找到 ' + data.length + ' 条' + (data.length >= 150 ? '（仅显示前 150 条，请把关键词写得更具体）' : '');
+  if (!data.length) { el.results.innerHTML = '<div class="empty">没有找到，试试更短的关键词、编号或换一个站点分类</div>'; return; }
+  el.results.innerHTML = data.map((it) => {
+    const isDir = it.type === 'dir';
+    const t = it.modifiedAt ? new Date(it.modifiedAt).toLocaleString('zh-CN', { hour12: false }) : '';
+    return `<div class="item" data-path="${esc(it.path)}">
+      <div class="row1"><span class="tag ${isDir ? 'dir' : ''}">${isDir ? '目录' : '文件'}</span><span class="nm">${esc(it.name)}</span>${t ? `<span class="time">${esc(t)}</span>` : ''}</div>
+      <div class="pathrow"><span class="path">${esc(it.path)}</span><button class="copybtn act-copy">复制</button></div>
+    </div>`;
+  }).join('');
+}
+
+// ---------------- 以图搜图 ----------------
+const IMG = { query: null, file: null, previewUrl: null, list: [], loaded: false, loading: false, manifest: null, results: [], lowConfidence: false };
+const POP = Array.from({ length: 16 }, (_, i) => ((i >> 3) & 1) + ((i >> 2) & 1) + ((i >> 1) & 1) + (i & 1));
+const COS8 = (() => { const c = []; for (let u = 0; u < 8; u++) { const row = []; for (let x = 0; x < 32; x++) row.push(Math.cos(Math.PI * (2 * x + 1) * u / 64)); c.push(row); } return c; })();
+
+function bitsToHex(bits){
+  let out = '';
+  for (let j = 0; j < 64; j += 4) out += ((bits[j] << 3) | (bits[j + 1] << 2) | (bits[j + 2] << 1) | bits[j + 3]).toString(16);
+  return out;
+}
+function grayGrid(img, w, h){
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const g = new Float64Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  return { g, d };
+}
+function computeFeatures(img){
+  const big = grayGrid(img, 32, 32);
+  const g = big.g;
+  const coefs = new Float64Array(64);
+  for (let u = 0; u < 8; u++) {
+    const cu = COS8[u];
+    for (let v = 0; v < 8; v++) {
+      const cv = COS8[v];
+      let s = 0;
+      for (let y = 0; y < 32; y++) {
+        const cy = cv[y]; if (cy === 0) continue;
+        const row = y * 32;
+        for (let x = 0; x < 32; x++) s += g[row + x] * cu[x] * cy;
+      }
+      coefs[u * 8 + v] = s;
+    }
+  }
+  const rest = Array.from(coefs.slice(1)).sort((a, b) => a - b);
+  const median = rest[31];
+  const bits = new Array(64).fill(0);
+  for (let i = 1; i < 64; i++) bits[i] = coefs[i] > median ? 1 : 0;
+  const ph = bitsToHex(bits);
+
+  const dg = grayGrid(img, 9, 8).g;
+  const dbits = [];
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) dbits.push(dg[y * 9 + x] > dg[y * 9 + x + 1] ? 1 : 0);
+  const dh = bitsToHex(dbits);
+
+  let r = 0, gg = 0, b = 0;
+  for (let i = 0; i < 1024; i++) { r += big.d[i * 4]; gg += big.d[i * 4 + 1]; b += big.d[i * 4 + 2]; }
+  r = Math.round(r / 1024); gg = Math.round(gg / 1024); b = Math.round(b / 1024);
+  const rgb = [r, gg, b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return { ph, dh, rgb };
+}
+
+function hammingHex(a, b){
+  let s = 0;
+  for (let i = 0; i < 16; i++) s += POP[parseInt(a[i], 16) ^ parseInt(b[i], 16)];
+  return s;
+}
+function scoreMatch(q, it){
+  const ph = hammingHex(q.ph, it.ph || '0000000000000000');
+  const dh = hammingHex(q.dh, it.dh || '0000000000000000');
+  let cd = 0;
+  if (q.rgb && it.rgb && it.rgb.length === 6) {
+    for (let i = 0; i < 3; i++) cd += Math.abs(parseInt(q.rgb.substr(i * 2, 2), 16) - parseInt(it.rgb.substr(i * 2, 2), 16));
+    cd = cd / (3 * 255);
+  } else cd = 0.5;
+  const sim = (1 - (0.65 * ph + 0.35 * dh) / 64) * 95 + (1 - cd) * 5;
+  return Math.max(0, Math.min(100, sim));
+}
+
+function getImageManifest(){
+  if (MANIFEST && MANIFEST.encrypted) return (MANIFEST.images && MANIFEST.images.chunks && MANIFEST.images.chunks.length) ? MANIFEST.images : null;
+  return null;
+}
+async function ensureImageIndex(){
+  if (IMG.loaded) return true;
+  if (IMG.loading) return false;
+  let im = getImageManifest();
+  if (!MANIFEST.encrypted) {
+    try { im = await fetchJson('./image-manifest.json', 'img'); } catch (e) { im = null; }
+  }
+  if (!im || !im.chunks || !im.chunks.length) throw new Error('NO_IMAGE_INDEX');
+  IMG.manifest = im; IMG.loading = true;
+  const total = im.total || 0;
+  el.imgStat.textContent = '正在加载图片索引 0 / ' + total + ' ...';
+  const chunks = im.chunks, ver = im.builtAt || 'v';
+  const list = [];
+  for (let i = 0; i < chunks.length; i += 4) {
+    const batch = chunks.slice(i, i + 4);
+    const res = await Promise.all(batch.map(c => fetchChunk(c, ver)));
+    res.forEach(arr => arr.forEach(a => list.push({ name: a[0], path: a[1], site: a[2], modifiedAt: a[3], ph: a[4], dh: a[5], rgb: a[6] })));
+    el.imgStat.textContent = '正在加载图片索引 ' + list.length + ' / ' + total + ' ...';
+  }
+  IMG.list = list; IMG.loaded = true; IMG.loading = false;
+  return true;
+}
+
+function fileToImage(file){
+  if (typeof createImageBitmap === 'function') return createImageBitmap(file).catch(() => fileToImageFallback(file));
+  return fileToImageFallback(file);
+}
+function fileToImageFallback(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => { URL.revokeObjectURL(url); res(im); };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('图片无法读取')); };
+    im.src = url;
+  });
+}
+
+function exitImageMode(keepPanel){
+  IMG.query = null; IMG.results = [];
+  if (!keepPanel) {
+    if (IMG.previewUrl) { URL.revokeObjectURL(IMG.previewUrl); IMG.previewUrl = null; }
+    el.imgPanel.hidden = true; el.imgPreview.removeAttribute('src'); el.imgName.textContent = ''; el.imgStat.textContent = '';
+    el.imgFile.value = '';
+  }
+}
+
+async function startImageSearch(file){
+  if (!file) return;
+  if (!/^image\//.test(file.type || '')) { toast('请选择图片文件'); return; }
+  if (file.size > 25 * 1024 * 1024) { toast('图片太大（超过 25MB），请压缩后再试'); return; }
+  if (document.body.classList.contains('locked')) return;
+  el.q.value = ''; el.clearBtn.hidden = true;
+  if (IMG.previewUrl) URL.revokeObjectURL(IMG.previewUrl);
+  IMG.file = file; IMG.previewUrl = URL.createObjectURL(file);
+  IMG.query = null; IMG.results = [];
+  el.imgPreview.src = IMG.previewUrl;
+  el.imgName.textContent = file.name || '粘贴的截图';
+  el.imgStat.textContent = '正在分析图片…';
+  el.imgPanel.hidden = false;
+  el.meta.textContent = '';
+  el.results.innerHTML = '';
+  try {
+    const img = await fileToImage(file);
+    const feat = computeFeatures(img);
+    IMG.query = feat;
+    el.imgStat.textContent = '正在匹配共享盘图片…';
+    await ensureImageIndex();
+    renderImageResults();
+  } catch (e) {
+    if (e && e.message === 'NO_IMAGE_INDEX') {
+      el.imgStat.textContent = '尚未生成图片索引，请联系管理员运行 scan_images.py';
+      el.meta.textContent = '图片索引尚未生成：请管理员在能访问共享盘的电脑上运行 python scan_images.py，再运行 node tools/build_locked.mjs 重新打包。';
+    } else {
+      el.imgStat.textContent = '图片读取失败';
+      el.meta.textContent = '无法读取这张图片，请换一张 JPG / PNG / WebP 图片再试。';
+    }
+    console.error(e);
+  }
+}
+
+function renderImageResults(){
+  if (!IMG.query) return;
+  if (!IMG.list.length) { el.meta.textContent = '图片索引为空，请管理员先运行 scan_images.py'; el.results.innerHTML = ''; return; }
+  const q = IMG.query;
+  const scored = [];
+  for (const it of IMG.list) {
+    if (siteFilter !== 'all' && it.site !== siteFilter) continue;
+    scored.push({ it, sim: scoreMatch(q, it) });
+  }
+  scored.sort((a, b) => b.sim - a.sim);
+  let data = scored.filter(x => x.sim >= 55);
+  let lowConfidence = false;
+  if (!data.length) { data = scored.slice(0, 12); lowConfidence = true; }
+  else data = data.slice(0, 80);
+  IMG.results = data; IMG.lowConfidence = lowConfidence;
+  if (sortMode === 'newest' || sortMode === 'oldest') {
+    const mul = sortMode === 'newest' ? -1 : 1;
+    data = [...data].sort((a, b) => {
+      const at = Date.parse(a.it.modifiedAt || ''), bt = Date.parse(b.it.modifiedAt || '');
+      if (!Number.isFinite(at)) return 1; if (!Number.isFinite(bt)) return -1;
+      return (at - bt) * mul;
+    });
+  }
+  el.imgStat.textContent = '匹配完成，共 ' + scored.length + ' 张可对比';
+  const filtered = siteFilter === 'all' ? '' : '（站点筛选：当前分类）';
+  el.meta.textContent = lowConfidence
+    ? '没有找到相似度 ≥55% 的图片，以下是相似度最高的 ' + data.length + ' 张，仅供参考' + filtered
+    : '以图搜图：找到 ' + data.length + ' 张相似图片' + (data.length >= 80 ? '（仅显示前 80 张）' : '') + filtered;
+  if (!data.length) { el.results.innerHTML = '<div class="empty">没有找到相似图片，试试换一张主体更清晰、少留白的图片</div>'; return; }
+  el.results.innerHTML = data.map(({ it, sim }) => {
+    const t = it.modifiedAt ? new Date(it.modifiedAt).toLocaleString('zh-CN', { hour12: false }) : '';
+    const pct = Math.round(sim);
+    return `<div class="item" data-path="${esc(it.path)}">
+      <div class="row1"><span class="tag img">图片</span><span class="nm">${esc(it.name)}</span><span class="sim${lowConfidence ? ' low' : ''}">相似度 ${pct}%</span>${t ? `<span class="time">${esc(t)}</span>` : ''}</div>
+      <div class="pathrow"><span class="path">${esc(it.path)}</span><button class="copybtn act-copy">复制</button></div>
+    </div>`;
+  }).join('');
+}
+
+// 图片搜索入口事件
+el.imgBtn.onclick = () => el.imgFile.click();
+el.imgFile.onchange = () => { if (el.imgFile.files && el.imgFile.files[0]) startImageSearch(el.imgFile.files[0]); };
+el.imgClear.onclick = () => { exitImageMode(false); el.meta.textContent = ''; el.results.innerHTML = ''; el.q.focus(); };
+if (document.addEventListener) {
+  document.addEventListener('paste', (e) => {
+    if (document.body.classList.contains('locked')) return;
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (const it of items) {
+      if (it.type && it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) { e.preventDefault(); startImageSearch(f); return; }
+      }
+    }
+  });
+  let dragDepth = 0;
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  document.addEventListener('dragenter', (e) => { if (!hasFiles(e) || document.body.classList.contains('locked')) return; e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+  document.addEventListener('dragover', (e) => { if (!hasFiles(e) || document.body.classList.contains('locked')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  document.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) document.body.classList.remove('dragging'); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+    if (document.body.classList.contains('locked')) return;
+    const files = Array.from(e.dataTransfer.files || []);
+    const img = files.find(f => /^image\//.test(f.type));
+    if (img) startImageSearch(img); else if (files.length) toast('请拖入图片文件');
+  });
+}
+
+// ---------------- 复制 / 结果事件 ----------------
+el.results.addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const item = btn.closest('.item');
+  const p = item && item.dataset.path;
+  if (!p) return;
+  if (btn.classList.contains('act-copy')) copyPath(btn, p);
+  else if (btn.classList.contains('act-open')) openPath(btn, p);
+});
+
+function copyPath(btn, p){
+  const done = () => { const t = btn.textContent; btn.textContent = '已复制 ✓'; btn.classList.add('done'); setTimeout(() => { btn.textContent = t; btn.classList.remove('done'); }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(p).then(done).catch(() => fallbackCopy(p, done));
+  else fallbackCopy(p, done);
+}
+function fallbackCopy(text, cb){
+  try { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); cb(); }
+  catch (e) { toast('复制失败，请手动选中路径复制'); }
+}
+function openPath(btn, p){
+  // 需要本机安装 sku-open 协议脚本（见 tools/install-open.ps1）；未安装时提示复制路径
+  const iframe = document.createElement('iframe');
+  iframe.style.display = 'none';
+  iframe.src = 'sku-open://open?path=' + encodeURIComponent(p);
+  document.body.appendChild(iframe);
+  setTimeout(() => { try { document.body.removeChild(iframe); } catch (e) {} }, 1500);
+  toast('已请求本机打开；若无反应请点「复制路径」粘贴到资源管理器');
+}
+
+applySort();
+updateCount();
+loadIndex();
+</script>
+</body>
+</html>
